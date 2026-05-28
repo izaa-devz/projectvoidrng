@@ -1,0 +1,398 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState } from 'react';
+import { Volume2, VolumeX, ShieldCheck, RefreshCw, Terminal, Eye, Clock, KeySquare, LogIn, LogOut, Database } from 'lucide-react';
+import { GameStats, TerminalLog } from '../types';
+import { voidAudio } from '../utils/audio';
+import { ENTITIES } from '../data/entities';
+
+interface SettingsPanelProps {
+  stats: GameStats;
+  onUpdateVolume: (vol: number) => void;
+  onToggleSound: (enabled: boolean) => void;
+  onToggleScanlines: (enabled: boolean) => void;
+  onToggleCurves: (enabled: boolean) => void;
+  onClaimDailyReward: () => void;
+  onResetGame: () => void;
+  onSecretCheat: (cheatType: string, bonusData?: any) => void;
+  addTerminalLog: (msg: string, type: TerminalLog['type']) => void;
+
+  // Firebase auth & DB variables
+  user: any | null;
+  signInLoading: boolean;
+  syncStatus: string;
+  onSignInGoogle: () => void;
+  onSignOut: () => void;
+  onSyncCloud: () => void;
+}
+
+export const SettingsPanel: React.FC<SettingsPanelProps> = ({
+  stats,
+  onUpdateVolume,
+  onToggleSound,
+  onToggleScanlines,
+  onToggleCurves,
+  onClaimDailyReward,
+  onResetGame,
+  onSecretCheat,
+  addTerminalLog,
+
+  user,
+  signInLoading,
+  syncStatus,
+  onSignInGoogle,
+  onSignOut,
+  onSyncCloud
+}) => {
+  const [cheatCode, setCheatCode] = useState('');
+  const [cheatFeedback, setCheatFeedback] = useState('');
+
+  const handleClaimReward = () => {
+    // Check if 24 hours has passed since last claim
+    const now = new Date();
+    if (stats.lastDailyRewardClaimed) {
+      const lastClaim = new Date(stats.lastDailyRewardClaimed);
+      const diffMs = now.getTime() - lastClaim.getTime();
+      const diffHours = diffMs / (1000 * 60 * 60);
+
+      if (diffHours < 24) {
+        const remainingHours = Math.ceil(24 - diffHours);
+        alert(`ACCESS CONTROL ENFORCED: Cryochronometer sync active. Return in ${remainingHours} hours.`);
+        return;
+      }
+    }
+
+    voidAudio.playBeep(1000, 0.2, 'sine');
+    onClaimDailyReward();
+    addTerminalLog('DAILY REWARD SECURED: +150 VOID COINS.', 'success');
+  };
+
+  const handleApplyCheat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = cheatCode.trim().toUpperCase();
+    if (!code) return;
+
+    voidAudio.playClick();
+    setCheatCode('');
+
+    switch (code) {
+      case 'FREEVOID':
+        onSecretCheat('COINS', 500);
+        setCheatFeedback('CÓDIGO APLICADO: Paquete desencriptado (+500 Monedas)');
+        addTerminalLog('CHEAT DETECTADO: Descompilando nodo estructural de monedas (+500)', 'warn');
+        break;
+
+      case 'VOIDGOD':
+        onSecretCheat('GODMODE', 2500);
+        setCheatFeedback('CÓDIGO APLICADO: Overclock de nivel (+Nivel 10 y +2,500 Monedas)');
+        addTerminalLog('CHEAT DETECTADO: Credenciales de administrador (+Nivel 10 y +2500 Monedas)', 'warn');
+        break;
+
+      case 'GLITCHME':
+        // Find glitch entity
+        const glitchItem = ENTITIES.find((e) => e.rarity === 'glitched');
+        if (glitchItem) {
+          onSecretCheat('ADD_ITEM', glitchItem);
+          setCheatFeedback('CÓDIGO APLICADO: Núcleo corrupto inyectado (¡Anomalía ERROR_404 añadida!)');
+          addTerminalLog('CHEAT DETECTADO: Memory leak provocado (ERROR_404 adquirido)', 'error');
+        }
+        break;
+
+      case 'AUTOPILOT':
+        onSecretCheat('MAX_SPEED');
+        setCheatFeedback('CÓDIGO APLICADO: Motores sobrecalentados (Velocidad de compilación máxima)');
+        addTerminalLog('CHEAT DETECTADO: Ventiladores desactivados (Ratio máximo de procesamiento)', 'warn');
+        break;
+
+      case 'JULIO':
+        onSecretCheat('JULIO_ACTIVATE');
+        setCheatFeedback('¡CÓDIGO APLICADO! Espectro de Julio inyectado. Se ha habilitado el Menú Mod.');
+        addTerminalLog('NUDO MAESTRO: Protocolo Julio inicializado.', 'error');
+        break;
+
+      default:
+        setCheatFeedback('ACCESO DENEGADO: Error de validación CRC. Secuencia desconocida.');
+        voidAudio.playBeep(220, 0.15, 'sawtooth');
+        break;
+    }
+
+    setTimeout(() => setCheatFeedback(''), 5000);
+  };
+
+  const handleResetClick = () => {
+    voidAudio.playBeep(150, 0.4, 'sawtooth');
+    if (confirm('DESTRUCTION REQUESTED. All local achievements, inventory, coins, and levels will be wiped forever from cache storage. Authorize?')) {
+      onResetGame();
+    }
+  };
+
+  const timeRemainingStr = () => {
+    if (!stats.lastDailyRewardClaimed) return null;
+    const now = new Date();
+    const lastClaim = new Date(stats.lastDailyRewardClaimed);
+    const diffMs = now.getTime() - lastClaim.getTime();
+    const diffHours = diffMs / (1000 * 60 * 60);
+
+    if (diffHours >= 24) return null;
+
+    const remainingS = Math.floor((24 * 3600) - (diffMs / 1000));
+    const h = Math.floor(remainingS / 3600);
+    const m = Math.floor((remainingS % 3600) / 60);
+    const s = Math.floor(remainingS % 60);
+    return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  };
+
+  const remainingDailyTime = timeRemainingStr();
+
+  return (
+    <div className="flex flex-col gap-6 w-full z-10" id="settings-modules">
+      
+      {/* EXTREMELY LARGE BANNER FOR JULIO */}
+      <div className="w-full text-center border-2 border-dashed border-red-600 bg-red-950/20 p-6 md:p-10 rounded select-none shadow-[0_0_25px_rgba(239,68,68,0.3)] animate-[pulse_2.2s_infinite] w-full" id="julio-dedicated-banner">
+        <span className="text-[9px] text-red-400 font-extrabold tracking-[0.25em] block mb-2 uppercase">
+          PROYECTO COMPILADO DEDICADO
+        </span>
+        <h1 className="text-3xl sm:text-5xl md:text-6xl font-black tracking-widest text-red-500 uppercase drop-shadow-[0_0_15px_rgba(239,68,68,0.7)] font-sans">
+          JULIO ETO E POR UTE
+        </h1>
+        <span className="text-[8.5px] text-zinc-500 block mt-3 uppercase tracking-wider">
+          Void RNG Core Module // Injected Tribute Protocol // 2026
+        </span>
+      </div>
+
+      {/* CLOUD DATABASE SYNC DRAWER CARD */}
+      <div className="bg-zinc-950/40 border border-zinc-900 rounded p-5 flex flex-col gap-4 font-mono">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5 border-b border-zinc-900 pb-2">
+          <Database className="w-4 h-4 text-emerald-400" />
+          Cloud Ledger / Base de Datos Remota
+        </h4>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+          <div className="md:col-span-8 flex flex-col gap-1">
+            <p className="text-[10px] text-zinc-400 leading-normal">
+              Sincroniza tus estadísticas, inventario y mejoras con la base de datos en tiempo real de Firebase. 
+            </p>
+            <div className="text-[9.5px] flex flex-col gap-1 mt-1 text-zinc-500">
+              <span className="flex items-center gap-1.5">
+                Estado: <span className={`font-bold ${user ? 'text-emerald-400' : 'text-zinc-600'}`}>{user ? 'CONECTADO' : 'MODO LOCAL'}</span>
+              </span>
+              {user && (
+                <span className="truncate">
+                  Usuario: <span className="text-zinc-300 font-bold">{user.email || user.displayName || user.uid}</span>
+                </span>
+              )}
+              {syncStatus && (
+                <span>
+                  Sincronización: <span className="text-emerald-300 italic">{syncStatus}</span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="md:col-span-4 flex flex-col gap-2">
+            {user ? (
+              <>
+                <button
+                  onClick={() => {
+                    voidAudio.playClick();
+                    onSyncCloud();
+                  }}
+                  className="w-full py-2 bg-emerald-950/20 text-emerald-400 border border-emerald-800 hover:border-emerald-500 font-bold hover:bg-emerald-900/10 text-[10px] rounded flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  RESPALDAR EN NUBE
+                </button>
+                <button
+                  onClick={() => {
+                    voidAudio.playClick();
+                    onSignOut();
+                  }}
+                  className="w-full py-1.5 bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-rose-400 hover:border-rose-900 text-[9px] rounded flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                >
+                  <LogOut className="w-3 h-3" />
+                  CERRAR SESIÓN
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={() => {
+                  voidAudio.playClick();
+                  onSignInGoogle();
+                }}
+                disabled={signInLoading}
+                className="w-full py-3 bg-emerald-900/20 hover:bg-emerald-900/35 border border-emerald-500 dynamic-pulse text-emerald-400 font-black text-[10.5px] rounded flex items-center justify-center gap-2 cursor-pointer transition-all"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                {signInLoading ? 'AUTENTICANDO...' : 'LOG IN WITH GOOGLE'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* TWO SECTIONS GRID */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 font-mono text-xs">
+        
+        {/* LEFT COLUMN: GENERAL SETTINGS */}
+        <div className="bg-zinc-950/40 border border-zinc-900 rounded p-5 flex flex-col gap-5 justify-between">
+          <div className="flex flex-col gap-5">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5 border-b border-zinc-900 pb-2">
+              <Eye className="w-4 h-4" />
+              Diagnostics & Shaders
+            </h4>
+
+            {/* AUDIO CONTROL */}
+            <div className="flex flex-col gap-2 border-b border-zinc-900 pb-4">
+              <div className="flex justify-between items-center text-[10px]">
+                <span className="text-zinc-400">Master Synthesizer Gain</span>
+                <span className="text-emerald-400 font-bold">{Math.floor(stats.audioVolume * 100)}%</span>
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => {
+                    voidAudio.playClick();
+                    onToggleSound(!stats.soundEnabled);
+                  }}
+                  className={`p-1.5 rounded border transition-colors cursor-pointer ${
+                    stats.soundEnabled ? 'border-emerald-500 text-emerald-400 bg-emerald-950/25' : 'border-zinc-800 text-zinc-500'
+                  }`}
+                >
+                  {stats.soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                </button>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={stats.audioVolume}
+                  disabled={!stats.soundEnabled}
+                  onChange={(e) => {
+                    const vol = parseFloat(e.target.value);
+                    onUpdateVolume(vol);
+                  }}
+                  className="w-full accent-emerald-500 bg-zinc-900 rounded-lg cursor-pointer h-1 disabled:opacity-30"
+                />
+              </div>
+            </div>
+
+            {/* TOGGLES */}
+            <div className="flex flex-col gap-3">
+              <label className="flex items-center gap-3 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={stats.scanlinesEnabled}
+                  onChange={(e) => {
+                    voidAudio.playClick();
+                    onToggleScanlines(e.target.checked);
+                  }}
+                  className="accent-emerald-500 w-4 h-4 border-zinc-800 rounded bg-zinc-900 focus:ring-0 cursor-pointer"
+                />
+                <div className="flex flex-col">
+                  <span className="text-zinc-300 font-bold">CRT Scanline Shader</span>
+                  <span className="text-[9px] text-zinc-550 lowercase">Interlaces digital scan lines for cathode screen simulation</span>
+                </div>
+              </label>
+
+              <label className="flex items-center gap-3 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={stats.crtCurvesEnabled}
+                  onChange={(e) => {
+                    voidAudio.playClick();
+                    onToggleCurves(e.target.checked);
+                  }}
+                  className="accent-emerald-500 w-4 h-4 border-zinc-800 rounded bg-zinc-900 focus:ring-0 cursor-pointer"
+                />
+                <div className="flex flex-col">
+                  <span className="text-zinc-300 font-bold">Monitor Edges Curved Vignette</span>
+                  <span className="text-[9px] text-zinc-550 lowercase">Wraps corners into soft rounded physical monitors</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          {/* RESET DATA */}
+          <div className="border-t border-zinc-900 pt-4 flex justify-between items-center text-[10px]">
+            <div className="flex flex-col text-zinc-650">
+              <span>Wipe Local Registers</span>
+              <span>Reset current state</span>
+            </div>
+            <button
+              onClick={handleResetClick}
+              className="px-3 py-1.5 rounded border border-rose-800 text-rose-500 hover:bg-rose-950/20 text-[10px] uppercase font-extrabold cursor-pointer transition-colors"
+            >
+              /[ DECOMPILE FILE ]
+            </button>
+          </div>
+        </div>
+
+        {/* RIGHT COLUMN: DAILY REWARDS & CHEATS */}
+        <div className="flex flex-col gap-6">
+          {/* DAILY REWARD BLOCK */}
+          <div className="bg-zinc-950/40 border border-zinc-900 rounded p-5 flex flex-col gap-4">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5 border-b border-zinc-900 pb-2">
+              <Clock className="w-4 h-4" />
+              Quantum Daily Siphon
+            </h4>
+
+            <p className="text-[10px] text-zinc-500 leading-normal">
+              Acquire +150 Void Coins every 24 hours to accelerate hardware up-scaling. Authorization verification uses local browser coordinates.
+            </p>
+
+            <button
+              onClick={handleClaimReward}
+              disabled={!!remainingDailyTime}
+              className={`w-full py-2.5 rounded text-center tracking-widest font-extrabold transition-all border outline-none cursor-pointer ${
+                remainingDailyTime
+                  ? 'border-zinc-800 text-zinc-600 bg-zinc-900/10 cursor-not-allowed'
+                  : 'border-yellow-500 text-yellow-500 bg-yellow-950/10 hover:bg-yellow-950/30'
+              }`}
+            >
+              {remainingDailyTime ? `LOCKED: RE-TRY IN ${remainingDailyTime}` : 'CLAIM +150 COINS'}
+            </button>
+          </div>
+
+          {/* CHEATS CODE HACK TERMINAL */}
+          <form onSubmit={handleApplyCheat} className="bg-zinc-950/40 border border-zinc-900 rounded p-5 flex flex-col gap-3">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5 border-b border-zinc-900 pb-2">
+              <Terminal className="w-4 h-4" />
+              Inyector de Comandos Locales
+            </h4>
+
+            <span className="text-[9px] text-zinc-650 mb-1 leading-normal">
+              Puertas traseras inyectadas. Prueba escribiendo <span className="text-zinc-450 font-bold">FREEVOID</span>, <span className="text-zinc-450 font-bold font-mono">VOIDGOD</span>, <span className="text-zinc-450 font-bold font-mono">GLITCHME</span> o <span className="text-red-405 font-extrabold font-mono text-red-400">JULIO</span>.
+            </span>
+
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <KeySquare className="absolute left-2.5 top-2.5 h-4 w-4 text-zinc-650" />
+                <input
+                  type="text"
+                  placeholder="Introduce instrucción de hackeo..."
+                  value={cheatCode}
+                  onChange={(e) => setCheatCode(e.target.value)}
+                  className="pl-9 pr-4 py-2 w-full bg-black border border-zinc-850 rounded text-xs text-emerald-400 uppercase font-bold focus:outline-none focus:border-emerald-500 placeholder-zinc-700 font-mono"
+                />
+              </div>
+              <button
+                type="submit"
+                className="px-3 border border-emerald-500 text-emerald-400 bg-emerald-950/10 hover:bg-emerald-950/30 rounded font-extrabold text-[10px] cursor-pointer transition-colors"
+              >
+                COMPILAR
+              </button>
+            </div>
+
+            {cheatFeedback && (
+              <div className="mt-2 text-[9px] lowercase font-mono border border-dashed border-zinc-800 text-emerald-300 p-2 rounded bg-black/40 animate-fade-in pre">
+                &gt;&gt; {cheatFeedback}
+              </div>
+            )}
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+};

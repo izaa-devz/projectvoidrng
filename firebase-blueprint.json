@@ -1,0 +1,72 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from './firebase';
+import { GameStats, ObtainedEntity, Upgrade } from '../types';
+
+export interface CloudSaveData {
+  userId: string;
+  stats: GameStats;
+  inventory: ObtainedEntity[];
+  upgrades: Upgrade[];
+  unlockedThemes: string[];
+  updatedAt: any;
+}
+
+/**
+ * Saves player game state securely to Firestore.
+ */
+export async function savePlayerToFirestore(
+  userId: string,
+  stats: GameStats,
+  inventory: ObtainedEntity[],
+  upgrades: Upgrade[],
+  unlockedThemes: string[]
+): Promise<void> {
+  const collectionPath = 'players';
+  try {
+    const docRef = doc(db, collectionPath, userId);
+    
+    // Structure payload with mandatory types matching blueprint schema
+    const payload = {
+      userId,
+      stats,
+      inventory: inventory.slice(0, 150), // Clamp maximum inventory saved in single doc to optimize Firestore performance
+      upgrades,
+      unlockedThemes,
+      updatedAt: serverTimestamp()
+    };
+
+    await setDoc(docRef, payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${collectionPath}/${userId}`);
+  }
+}
+
+/**
+ * Loads player game state from Firestore.
+ * Returns null if no progress is found on cloud.
+ */
+export async function loadPlayerFromFirestore(userId: string): Promise<Omit<CloudSaveData, 'userId' | 'updatedAt'> | null> {
+  const collectionPath = 'players';
+  try {
+    const docRef = doc(db, collectionPath, userId);
+    const docSnap = await getDoc(docRef);
+
+    if (docSnap.exists()) {
+      const data = docSnap.data();
+      return {
+        stats: data.stats as GameStats,
+        inventory: data.inventory as ObtainedEntity[],
+        upgrades: data.upgrades as Upgrade[],
+        unlockedThemes: data.unlockedThemes as string[]
+      };
+    }
+    return null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `${collectionPath}/${userId}`);
+  }
+}

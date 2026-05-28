@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Global Safety Net (First rule block)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    // PlayerState Validation Rule
+    function isValidPlayerState(data) {
+      return data.userId == request.auth.uid 
+          && data.userId is string
+          && data.userId.size() <= 128
+          && data.stats is map
+          && data.inventory is list
+          && data.inventory.size() <= 6000
+          && data.upgrades is list
+          && data.unlockedThemes is list
+          && data.updatedAt is timestamp;
+    }
+
+    // Enforce owner constraints securely
+    match /players/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidPlayerState(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) && isValidPlayerState(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false; // Explicitly block deletion from client
+    }
+  }
+}
